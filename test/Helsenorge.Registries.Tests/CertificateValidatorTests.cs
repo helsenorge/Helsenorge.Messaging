@@ -169,6 +169,28 @@ namespace Helsenorge.Registries.Tests
         }
 
         [TestMethod]
+        public void CertificateValidation_SeparateValidationCerts_ForgedSignature_NotNone()
+        {
+            var validator = new CertificateValidator(_logger, useOnlineRevocationCheck: false);
+            var trustedCertificateAuthority = TestCertificates.CertificateAuthority;
+            var attackerCertificateAuthority = TestCertificates.CertificateAuthority;
+            var forged = TestCertificates.CounterpartyPublicSignatureSignedBy(trustedCertificateAuthority, attackerCertificateAuthority);
+            var error = validator.Validate(forged, X509KeyUsageFlags.NonRepudiation,
+                new X509Certificate2Collection(trustedCertificateAuthority));
+            Assert.AreNotEqual(CertificateErrors.None, error);
+        }
+
+        [TestMethod]
+        public void CertificateValidation_SeparateValidationCerts_IssuerExpired_InvalidChain()
+        {
+            var validator = new CertificateValidator(_logger, useOnlineRevocationCheck: false);
+            var certificateAuthority = TestCertificates.ExpiredCertificateAuthority;
+            var error = validator.Validate(TestCertificates.CounterpartyPublicSignatureSignedBy(certificateAuthority, certificateAuthority),
+                X509KeyUsageFlags.NonRepudiation, new X509Certificate2Collection(certificateAuthority));
+            Assert.IsTrue(error.HasFlag(CertificateErrors.InvalidChain));
+        }
+
+        [TestMethod]
         public void CertificateValidator_DefaultUrlRetrievalTimeout_Is30Seconds()
         {
             var validator = new CertificateValidator(_logger);

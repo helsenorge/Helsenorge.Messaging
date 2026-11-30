@@ -520,6 +520,9 @@ namespace Helsenorge.Messaging.Amqp.Receivers
                 case CertificateErrors.PartialChain:
                     throw new CertificateException(error, "transport:partial-chain", "Building the entire chain did not lead to a root",
                         EventIds.RemoteCertificatePartialChain, AdditionalInformation(certificate));
+                case CertificateErrors.InvalidChain:
+                    throw new CertificateException(error, "transport:invalid-certificate", "Certificate chain is not valid",
+                        EventIds.RemoteCertificate, AdditionalInformation(certificate));
                 default: // since the value is bit-coded
                     throw new CertificateException(error, "transport:invalid-certificate", "More than one error with certificate",
                         EventIds.RemoteCertificate, AdditionalInformation(certificate));
@@ -574,6 +577,10 @@ namespace Helsenorge.Messaging.Amqp.Receivers
                 case CertificateErrors.PartialChain:
                     description = "Building the entire chain did not lead to a root";
                     id = EventIds.LocalCertificatePartialChain;
+                    break;
+                case CertificateErrors.InvalidChain:
+                    description = "Certificate chain is not valid";
+                    id = EventIds.LocalCertificate;
                     break;
                 default: // since the value is bit-coded
                     description = "More than one error with certificate";

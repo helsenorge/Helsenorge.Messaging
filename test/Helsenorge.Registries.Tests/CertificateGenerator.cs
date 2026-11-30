@@ -68,5 +68,22 @@ namespace Helsenorge.Registries.Tests
                 return request.Create(issuer, notBefore, notAfter, RandomNumberGenerator.GetBytes(16));
             }
         }
+
+        public static X509Certificate2 GenerateCertificateSignedBy(string subjectName, X509Certificate2 namedIssuer, X509Certificate2 signer, DateTime notBefore, DateTime notAfter, X509KeyUsageFlags keyUsage)
+        {
+            using (RSA rsa = RSA.Create(2048))
+            using (RSA signerKey = signer.GetRSAPrivateKey())
+            {
+                var request = new CertificateRequest($"CN={subjectName}", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+
+                request.CertificateExtensions.Add(new X509KeyUsageExtension(keyUsage, true));
+                request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, false));
+                request.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(request.PublicKey, false));
+                request.CertificateExtensions.Add(X509AuthorityKeyIdentifierExtension.CreateFromCertificate(namedIssuer, true, false));
+
+                var generator = X509SignatureGenerator.CreateForRSA(signerKey, RSASignaturePadding.Pkcs1);
+                return request.Create(namedIssuer.SubjectName, generator, notBefore, notAfter, RandomNumberGenerator.GetBytes(16));
+            }
+        }
     }
 }
