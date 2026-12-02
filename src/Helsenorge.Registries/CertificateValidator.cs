@@ -106,6 +106,13 @@ namespace Helsenorge.Registries
                         case X509ChainStatusFlags.PartialChain:
                             result |= CertificateErrors.PartialChain;
                             break;
+                        case X509ChainStatusFlags.NotTimeValid:
+                            if ((result & (CertificateErrors.StartDate | CertificateErrors.EndDate)) == CertificateErrors.None)
+                                result |= CertificateErrors.InvalidChain;
+                            break;
+                        default:
+                            result |= CertificateErrors.InvalidChain;
+                            break;
                     }
                 }
                 if (result != CertificateErrors.None)
