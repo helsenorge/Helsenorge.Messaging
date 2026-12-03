@@ -32,7 +32,11 @@ namespace Helsenorge.Registries
         /// <param name="useOnlineRevocationCheck">Should online certificate revocation list be used. Optional, default true.</param>
         /// <param name="urlRetrievalTimeout">Timeout used when retrieving the certificate revocation list online. Optional, default 30 seconds.</param>
         /// <param name="enableDefaultInFailedFailedChainValidationSwitch">Enable the default case for failed certificate validation switch. Optional, default true.</param>
-        public CertificateValidator(ILogger logger, bool useOnlineRevocationCheck = true, TimeSpan? urlRetrievalTimeout = null, bool enableDefaultInFailedFailedChainValidationSwitch = true)
+        public CertificateValidator(
+            ILogger logger, 
+            bool useOnlineRevocationCheck = true, 
+            TimeSpan? urlRetrievalTimeout = null, 
+            bool enableDefaultInFailedFailedChainValidationSwitch = true)
         {
             _logger = logger;
             _useOnlineRevocationCheck = useOnlineRevocationCheck;
