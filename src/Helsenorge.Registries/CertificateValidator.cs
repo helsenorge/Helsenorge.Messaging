@@ -23,6 +23,7 @@ namespace Helsenorge.Registries
         private readonly ILogger _logger;
         private readonly bool _useOnlineRevocationCheck;
         private readonly TimeSpan _urlRetrievalTimeout;
+        private readonly bool _enableDefaultInFailedChainValidationSwitch;
 
         /// <summary>
         /// CertificateValidator constructor
@@ -30,11 +31,13 @@ namespace Helsenorge.Registries
         /// <param name="logger">Default logger</param>
         /// <param name="useOnlineRevocationCheck">Should online certificate revocation list be used. Optional, default true.</param>
         /// <param name="urlRetrievalTimeout">Timeout used when retrieving the certificate revocation list online. Optional, default 30 seconds.</param>
-        public CertificateValidator(ILogger logger, bool useOnlineRevocationCheck = true, TimeSpan? urlRetrievalTimeout = null)
+        /// <param name="enableDefaultInFailedFailedChainValidationSwitch">Enable the default case for failed certificate validation switch. Optional, default true.</param>
+        public CertificateValidator(ILogger logger, bool useOnlineRevocationCheck = true, TimeSpan? urlRetrievalTimeout = null, bool enableDefaultInFailedFailedChainValidationSwitch = true)
         {
             _logger = logger;
             _useOnlineRevocationCheck = useOnlineRevocationCheck;
             _urlRetrievalTimeout = urlRetrievalTimeout ?? DefaultUrlRetrievalTimeout;
+            _enableDefaultInFailedChainValidationSwitch = enableDefaultInFailedFailedChainValidationSwitch;
         }
 
         /// <inheritdoc/>
@@ -111,7 +114,10 @@ namespace Helsenorge.Registries
                                 result |= CertificateErrors.InvalidChain;
                             break;
                         default:
-                            result |= CertificateErrors.InvalidChain;
+                            if (_enableDefaultInFailedChainValidationSwitch)
+                            {
+                                result |= CertificateErrors.InvalidChain;
+                            }
                             break;
                     }
                 }
