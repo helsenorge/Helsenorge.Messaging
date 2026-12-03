@@ -49,6 +49,10 @@ namespace Helsenorge.Messaging
         /// </summary>
         public TimeSpan? UrlRetrievalTimeout { get; set; }
         /// <summary>
+        /// Enable the default case for failed certificate validation switch. Default true.
+        /// </summary>
+        public bool EnableDefaultInFailedFailedChainValidationSwitch { get; set; } = true;
+        /// <summary>
         /// Provides access to service bus settings
         /// </summary>
         public AmqpSettings AmqpSettings { get; }
