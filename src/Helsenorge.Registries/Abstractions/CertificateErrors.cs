@@ -57,6 +57,9 @@ namespace Helsenorge.Registries.Abstractions
         /// Chain couldn't be built up to a root (missing issuer)
         /// </summary>
         PartialChain = 256,
+        /// <summary>
+        /// General catch-all result
+        /// </summary>
         InvalidChain = 512
     }
 }
