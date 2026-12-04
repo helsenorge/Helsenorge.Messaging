@@ -1,4 +1,4 @@
-﻿/* 
+/* 
  * Copyright (c) 2020-2023, Norsk Helsenett SF and contributors
  * See the file CONTRIBUTORS for details.
  * 
@@ -706,7 +706,7 @@ namespace Helsenorge.Messaging.Tests.Amqp.Receivers
                 return data;
             }
 
-            public Stream Unprotect(Stream data, X509Certificate2 signingCertificate)
+            public Stream Unprotect(Stream data, X509Certificate2 signingCertificate, int? certificateOwnerHerId = null)
             {
                 throw new SecurityException("Invalid certificate");
             }

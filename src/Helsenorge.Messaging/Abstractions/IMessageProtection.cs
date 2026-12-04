@@ -1,4 +1,4 @@
-﻿/* 
+/* 
  * Copyright (c) 2020-2023, Norsk Helsenett SF and contributors
  * See the file CONTRIBUTORS for details.
  * 
@@ -58,7 +58,8 @@ namespace Helsenorge.Messaging.Abstractions
         /// </summary>
         /// <param name="data">A <see cref="Stream"/> containing the data which be decrypted and then the signature will be verified.</param>
         /// <param name="signingCertificate">The public key <see cref="X509Certificate2"/> which will be used to validate the signature of the message data.</param>
+        /// <param name="certificateOwnerHerId">HerId of the certificate owner. Used for logging</param>
         /// <returns>A <see cref="Stream"/> containing the data in decrypted form.</returns>
-        Stream Unprotect(Stream data, X509Certificate2 signingCertificate);
+        Stream Unprotect(Stream data, X509Certificate2 signingCertificate, int? certificateOwnerHerId = null);
     }
 }

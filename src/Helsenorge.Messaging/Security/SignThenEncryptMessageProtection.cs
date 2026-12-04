@@ -1,4 +1,4 @@
-﻿/*
+/*
  * Copyright (c) 2020-2024, Norsk Helsenett SF and contributors
  * See the file CONTRIBUTORS for details.
  *
@@ -116,8 +116,9 @@ namespace Helsenorge.Messaging.Security
         /// </summary>
         /// <param name="data">A <see cref="Stream"/> containing the data which be decrypted and then the signature will be verified.</param>
         /// <param name="signingCertificate">The public key <see cref="X509Certificate2"/> which will be used to validate the signature of the message data.</param>
+        /// <param name="certificateOwnerHerId">HerId of the certificate owner. Used for logging</param>
         /// <returns>A <see cref="Stream"/> containing the data in decrypted form.</returns>
-        public override Stream Unprotect(Stream data, X509Certificate2 signingCertificate)
+        public override Stream Unprotect(Stream data, X509Certificate2 signingCertificate, int? certificateOwnerHerId = null)
         {
             if (data == null) throw new ArgumentNullException(nameof(data));
 
@@ -128,10 +129,10 @@ namespace Helsenorge.Messaging.Security
             data.Read(dataAsBytes, 0, (int)data.Length);
 #endif
 
-            return new MemoryStream(Unprotect(dataAsBytes, signingCertificate));
+            return new MemoryStream(Unprotect(dataAsBytes, signingCertificate, certificateOwnerHerId));
         }
 
-        private byte[] Unprotect(byte[] data, X509Certificate2 signingCertificate)
+        private byte[] Unprotect(byte[] data, X509Certificate2 signingCertificate, int? certificateOwnerHerId)
         {
             X509Certificate2Collection encryptionCertificates = new X509Certificate2Collection(EncryptionCertificate);
             if (LegacyEncryptionCertificate != null)
@@ -143,12 +144,12 @@ namespace Helsenorge.Messaging.Security
             try
             {
                 var encryptionOid = envelopedCms?.ContentEncryptionAlgorithm?.Oid;
-                _logger.LogInformation($"Decrypting EnvelopedCms with ContentEncryptionAlgorithm: {encryptionOid?.FriendlyName ?? "null"} : {encryptionOid?.Value ?? "null"}");
+                _logger.LogInformation($"Decrypting EnvelopedCms with ContentEncryptionAlgorithm: {encryptionOid?.FriendlyName ?? "null"} : {encryptionOid?.Value ?? "null"}. HerId: {certificateOwnerHerId?.ToString() ?? "null"}");
 
                 if ((_rejectMessagingEncryptionTypes.HasFlag(MessagingEncryptionType.DES) && encryptionOid.Value == "1.3.14.3.2.7")
                     || (_rejectMessagingEncryptionTypes.HasFlag(MessagingEncryptionType.TripleDES) && encryptionOid.Value == "1.2.840.113549.3.7"))
                 {
-                    throw new UnsupportedMessageException($"EnvelopedCms was encrypted with disabled ContentEncryptionAlgorithm: {encryptionOid?.FriendlyName ?? "null"} : {encryptionOid?.Value ?? "null"}");
+                    throw new UnsupportedMessageException($"EnvelopedCms was encrypted with disabled ContentEncryptionAlgorithm: {encryptionOid?.FriendlyName ?? "null"} : {encryptionOid?.Value ?? "null"}. HerId: {certificateOwnerHerId?.ToString() ?? "null"}");
                 }
 
                 envelopedCms.Decrypt(envelopedCms.RecipientInfos[0], encryptionCertificates);
@@ -158,11 +159,11 @@ namespace Helsenorge.Messaging.Security
                 var cert = envelopedCms?.RecipientInfos[0]?.RecipientIdentifier?.Value as X509IssuerSerial?;
                 if (cert.HasValue)
                 {
-                    throw new SecurityException($"Message encrypted with certificate SerialNumber {cert.Value.SerialNumber}, IssueName {cert.Value.IssuerName} " +
+                    throw new SecurityException($"Message encrypted with certificate SerialNumber {cert.Value.SerialNumber}, IssueName {cert.Value.IssuerName}, HerId: {certificateOwnerHerId?.ToString() ?? "null"} " +
                                                 $"could not be decrypted. Certification details: {cert} Exception: {ce.Message}");
                 }
 
-                throw new SecurityException($"Encryption certificate not found. Exception: {ce.Message}");
+                throw new SecurityException($"Encryption certificate not found. HerId: {certificateOwnerHerId?.ToString() ?? "null"}. Exception: {ce.Message}");
             }
             // Retrieve the decrypted content.
             byte[] content = envelopedCms.ContentInfo.Content;

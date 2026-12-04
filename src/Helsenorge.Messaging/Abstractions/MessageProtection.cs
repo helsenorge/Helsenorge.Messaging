@@ -1,4 +1,4 @@
-﻿/* 
+/* 
  * Copyright (c) 2020-2023, Norsk Helsenett SF and contributors
  * See the file CONTRIBUTORS for details.
  * 
@@ -70,7 +70,7 @@ namespace Helsenorge.Messaging.Abstractions
         /// <param name="data">A <see cref="Stream"/> containing the data which be decrypted and then the signature will be verified.</param>
         /// <param name="signingCertificate">The public key <see cref="X509Certificate2"/> which will be used to validate the signature of the message data.</param>
         /// <returns>A <see cref="Stream"/> containing the data in decrypted form.</returns>
-        public virtual Stream Unprotect(Stream data, X509Certificate2 signingCertificate)
+        public virtual Stream Unprotect(Stream data, X509Certificate2 signingCertificate, int? certificateOwnerHerId = null)
         {
             throw new NotImplementedException();
         }

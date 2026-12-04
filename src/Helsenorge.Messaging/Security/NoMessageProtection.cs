@@ -1,4 +1,4 @@
-﻿/* 
+/* 
  * Copyright (c) 2020-2023, Norsk Helsenett SF and contributors
  * See the file CONTRIBUTORS for details.
  * 
@@ -57,8 +57,9 @@ namespace Helsenorge.Messaging.Security
         /// </summary>
         /// <param name="data">A <see cref="Stream"/> containing the data which be decrypted and then the signature will be verified.</param>
         /// <param name="signingCertificate">Not relevant for this implemenation</param>
+        /// <param name="certificateOwnerHerId">HerId of the certificate owner. Used for logging</param>
         /// <returns>A <see cref="Stream"/> containing the data in decrypted form.</returns>
-        public Stream Unprotect(Stream data, X509Certificate2 signingCertificate)
+        public Stream Unprotect(Stream data, X509Certificate2 signingCertificate, int? certificateOwnerHerId = null)
         {
             if (data == null) throw new ArgumentNullException(nameof(data));
 
