@@ -1,4 +1,4 @@
-﻿/* 
+/* 
  * Copyright (c) 2020-2024, Norsk Helsenett SF and contributors
  * See the file CONTRIBUTORS for details.
  * 
