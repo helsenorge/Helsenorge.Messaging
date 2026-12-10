@@ -1,4 +1,4 @@
-﻿/* 
+/* 
  * Copyright (c) 2020-2024, Norsk Helsenett SF and contributors
  * See the file CONTRIBUTORS for details.
  * 
@@ -24,7 +24,7 @@ namespace Helsenorge.Messaging.Tests.Mocks
             return data;
         }
 
-        public override Stream Unprotect(Stream data, X509Certificate2 signingCertificate)
+        public override Stream Unprotect(Stream data, X509Certificate2 signingCertificate, int? certificateOwnerHerId = null)
         {
             return data;
         }
