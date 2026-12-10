@@ -210,7 +210,7 @@ namespace Helsenorge.Messaging
 
         internal ICertificateValidator GetDefaultCertificateValidator()
         {
-            return new CertificateValidator(_logger, Settings.UseOnlineRevocationCheck, Settings.UrlRetrievalTimeout);
+            return new CertificateValidator(_logger, Settings.UseOnlineRevocationCheck, Settings.UrlRetrievalTimeout, Settings.EnableDefaultInFailedFailedChainValidationSwitch);
         }
 
         private static IDictionary<string, object> GetSystemInformation()
