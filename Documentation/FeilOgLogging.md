@@ -17,6 +17,11 @@ Følgende er implementert for feilhåndtering.
 
 Feil som mottas på vår error-kø varsles via en egen callback. Hva systemet ønsker å gjøre med disse kan variere. Helsenorge logger disse slik at driftspersonell kan feilsøke.
 
+Biblioteket sender aldri en ny feilmelding som svar på en melding fra error-køen. Mangler meldingsfunksjonen
+(`Label`), eller består den bare av blanktegn, blir meldingen ikke levert til mottakscallbacken.
+Ved denne og andre rapporterbare feil på error-køen logger biblioteket en advarsel, kvitterer ut meldingen
+lokalt og varsler via `RegisterHandledExceptionCallbackAsync`. Uventede feil følger fortsatt vanlig retry-håndtering.
+
 ### Logging
 All kommunikasjon med køer og registre logges. Feil blir også logget med egendefinert EventId.
 

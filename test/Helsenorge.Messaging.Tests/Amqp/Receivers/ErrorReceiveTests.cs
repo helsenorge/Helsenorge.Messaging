@@ -12,6 +12,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Xml.Linq;
 using Helsenorge.Messaging.Abstractions;
+using Helsenorge.Messaging.Amqp;
 using Helsenorge.Messaging.Tests.Mocks;
 using Microsoft.Extensions.Logging;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -78,34 +79,77 @@ namespace Helsenorge.Messaging.Tests.Amqp.Receivers
         }
 
         [TestMethod]
-        public async Task Error_Receive_WhitespaceMessageFunction_LogsWarningAndDiscardsMessage()
+        [TestCategory("UT")]
+        [DataRow(null)]
+        [DataRow("")]
+        [DataRow("   ")]
+        public async Task Error_Receive_BlankMessageFunction_CompletesWithoutReply(string messageFunction)
         {
             string messageId = null;
             await RunReceive(
                 GenericMessage,
                 postValidation: () =>
                 {
-                    // the message has been removed from the error queue
                     Assert.IsEmpty(MockFactory.Helsenorge.Error.Messages);
-                    // the error message received callback was never invoked
+                    Assert.IsEmpty(MockFactory.OtherParty.Error.Messages);
+                    Assert.IsEmpty(MockFactory.Helsenorge.DeadLetter.Messages);
                     Assert.IsFalse(_errorReceiveCalled, "Error message received callback should not be called for messages with an empty label");
                     Assert.IsTrue(_errorStartingCalled, "Error message received starting callback not called");
-                    // a warning has been logged with the message details
-                    var warning = MockLoggerProvider.Entries
-                        .FirstOrDefault(e => e.LogLevel == LogLevel.Warning
-                                             && e.Message.Contains("empty label (MessageFunction)"));
-                    Assert.IsNotNull(warning, "Expected a warning about empty label (MessageFunction)");
-                    Assert.IsTrue(warning.Message.Contains(messageId), "Warning should contain the MessageId");
-                    // no external reported error has been logged
+                    var warning = MockLoggerProvider.FindEntry(EventIds.MissingField);
+                    Assert.IsNotNull(warning);
+                    Assert.AreEqual(LogLevel.Warning, warning.LogLevel);
+                    Assert.Contains("Label", warning.Message);
+                    Assert.Contains(messageId, warning.Message);
                     Assert.IsNull(MockLoggerProvider.FindEntry(EventIds.ExternalReportedError));
                 },
                 wait: () => MockFactory.Helsenorge.Error.Messages.Count == 0,
                 messageModification: (m) =>
                 {
                     messageId = m.MessageId;
-                    // whitespace-only passes the generic header validation, but must be discarded by the ErrorMessageListener
-                    m.MessageFunction = "   ";
+                    m.MessageFunction = messageFunction;
                 });
+        }
+
+        [TestMethod]
+        [TestCategory("UT")]
+        public async Task Error_Receive_MissingContentType_CompletesWithoutReply()
+        {
+            await RunReceive(GenericMessage,
+                messageModification: m => m.ContentType = null,
+                wait: () => MockFactory.Helsenorge.Error.Messages.Count == 0,
+                postValidation: () =>
+                {
+                    Assert.IsFalse(_errorReceiveCalled);
+                    Assert.IsEmpty(MockFactory.OtherParty.Error.Messages);
+                    Assert.IsEmpty(MockFactory.Helsenorge.DeadLetter.Messages);
+                    Assert.Contains("ContentType", MockLoggerProvider.FindEntry(EventIds.MissingField).Message);
+                });
+        }
+
+        [TestMethod]
+        [TestCategory("UT")]
+        public async Task Error_Receive_NotifySenderException_NotifiesLocallyWithoutReply()
+        {
+            var failure = new NotifySenderException("callback failed");
+            Exception handled = null;
+            Server.RegisterHandledExceptionCallbackAsync((_, ex) =>
+            {
+                handled = ex;
+                return Task.CompletedTask;
+            });
+            var message = CreateMockMessage();
+            MockFactory.Helsenorge.Error.Messages.Add(message);
+            Server.RegisterErrorMessageReceivedCallbackAsync(_ => throw failure);
+
+            await Server.StartAsync();
+            Wait(15, () => handled != null);
+            await Server.StopAsync();
+
+            Assert.AreSame(failure, handled);
+            Assert.IsEmpty(MockFactory.Helsenorge.Error.Messages);
+            Assert.IsEmpty(MockFactory.Helsenorge.DeadLetter.Messages);
+            Assert.IsEmpty(MockFactory.OtherParty.Error.Messages);
+            Assert.Contains(message.MessageId, MockLoggerProvider.FindEntry(EventIds.ApplicationReported).Message);
         }
 
         [TestMethod]

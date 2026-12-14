@@ -1,7 +1,7 @@
-/* 
+/*
  * Copyright (c) 2020-2024, Norsk Helsenett SF and contributors
  * See the file CONTRIBUTORS for details.
- * 
+ *
  * This file is licensed under the MIT license
  * available at https://raw.githubusercontent.com/helsenorge/Helsenorge.Messaging/master/LICENSE
  */
@@ -18,8 +18,8 @@ using System.Threading.Tasks;
 using System.Xml.Linq;
 using System.Xml.Schema;
 using Helsenorge.Messaging.Abstractions;
-using Helsenorge.Messaging.Security;
 using Helsenorge.Messaging.Amqp.Exceptions;
+using Helsenorge.Messaging.Security;
 using Helsenorge.Registries;
 using Helsenorge.Registries.Abstractions;
 using Microsoft.Extensions.Logging;
@@ -235,10 +235,9 @@ namespace Helsenorge.Messaging.Amqp.Receivers
 
                 Logger.LogStartReceive(QueueType, incomingMessage, $"Message received from host and queue: {AmqpCore.HostnameAndPath}/{queueName}");
 
-                // we cannot dispose of the stream before we have potentially cloned the message for error use
+                ValidateMessageHeader(message);
                 bodyStream = message.GetBody();
 
-                ValidateMessageHeader(message);
                 // we need the certificates for decryption and certificate use
                 incomingMessage.CollaborationAgreement = await ResolveProfileAsync(message).ConfigureAwait(false);
 
@@ -265,46 +264,49 @@ namespace Helsenorge.Messaging.Amqp.Receivers
             // Unhandeled exception will place it on dead letter (after given retries) and it can then be reprocesses when issue has been resolved
             catch (CertificateException ex) when (ex.Error != CertificateErrors.RevokedOffline)
             {
-                Logger.LogWarning($"{ex.Description}. MessageFunction: {message.MessageFunction} " +
-                  $"FromHerId: {message.FromHerId} ToHerId: {message.ToHerId} CpaId: {message.CpaId} " +
-                  $"CorrelationId: {message.CorrelationId} Additional information: {string.Join(" ", ex.AdditionalInformation)}");
+                if (QueueType != QueueType.Error)
+                {
+                    Logger.LogWarning($"{ex.Description}. MessageFunction: {message.MessageFunction} " +
+                        $"FromHerId: {message.FromHerId} ToHerId: {message.ToHerId} CpaId: {message.CpaId} " +
+                        $"CorrelationId: {message.CorrelationId} Additional information: {string.Join(" ", ex.AdditionalInformation)}");
+                }
 
-                await AmqpCore.ReportErrorToExternalSenderAsync(Logger, ex.EventId, message, ex.ErrorCode, ex.Description, ex.AdditionalInformation).ConfigureAwait(false);
+                await ReportOrDiscardErrorAsync(ex.EventId, message, ex.ErrorCode, ex.Description, ex.AdditionalInformation).ConfigureAwait(false);
                 await MessagingNotification.NotifyHandledExceptionAsync(message, ex).ConfigureAwait(false);
             }
             catch (SecurityException ex) when (ex is not CertificateException)
             {
-                await AmqpCore.ReportErrorToExternalSenderAsync(Logger, EventIds.RemoteCertificate, message, "transport:invalid-certificate", ex.Message, null, ex).ConfigureAwait(false);
+                await ReportOrDiscardErrorAsync(EventIds.RemoteCertificate, message, "transport:invalid-certificate", ex.Message, null, ex).ConfigureAwait(false);
                 await MessagingNotification.NotifyHandledExceptionAsync(message, ex).ConfigureAwait(false);
             }
             catch (HeaderValidationException ex)
             {
-                await AmqpCore.ReportErrorToExternalSenderAsync(Logger, EventIds.MissingField, message, "transport:invalid-field-value", ex.Message, ex.Fields).ConfigureAwait(false);
+                await ReportOrDiscardErrorAsync(EventIds.MissingField, message, "transport:invalid-field-value", ex.Message, ex.Fields).ConfigureAwait(false);
                 await MessagingNotification.NotifyHandledExceptionAsync(message, ex).ConfigureAwait(false);
             }
             catch (XmlSchemaValidationException ex) // reportable error from message handler (application)
             {
-                await AmqpCore.ReportErrorToExternalSenderAsync(Logger, EventIds.NotXml, message, "transport:not-well-formed-xml", ex.Message, null, ex).ConfigureAwait(false);
+                await ReportOrDiscardErrorAsync(EventIds.NotXml, message, "transport:not-well-formed-xml", ex.Message, null, ex).ConfigureAwait(false);
                 await MessagingNotification.NotifyHandledExceptionAsync(message, ex).ConfigureAwait(false);
             }
             catch (ReceivedDataMismatchException ex) // reportable error from message handler (application)
             {
-                await AmqpCore.ReportErrorToExternalSenderAsync(Logger, EventIds.DataMismatch, message, "transport:invalid-field-value", ex.Message, new[] { ex.ExpectedValue, ex.ReceivedValue }, ex).ConfigureAwait(false);
+                await ReportOrDiscardErrorAsync(EventIds.DataMismatch, message, "transport:invalid-field-value", ex.Message, new[] { ex.ExpectedValue, ex.ReceivedValue }, ex).ConfigureAwait(false);
                 await MessagingNotification.NotifyHandledExceptionAsync(message, ex).ConfigureAwait(false);
             }
             catch (NotifySenderException ex) // reportable error from message handler (application)
             {
-                await AmqpCore.ReportErrorToExternalSenderAsync(Logger, EventIds.ApplicationReported, message, "transport:internal-error", ex.Message, null, ex).ConfigureAwait(false);
+                await ReportOrDiscardErrorAsync(EventIds.ApplicationReported, message, "transport:internal-error", ex.Message, null, ex).ConfigureAwait(false);
                 await MessagingNotification.NotifyHandledExceptionAsync(message, ex).ConfigureAwait(false);
             }
             catch (SenderHerIdMismatchException ex) // reportable error from message handler (application)
             {
-                await AmqpCore.ReportErrorToExternalSenderAsync(Logger, EventIds.DataMismatch, message, "abuse:spoofing-attack", ex.Message, null, ex).ConfigureAwait(false);
+                await ReportOrDiscardErrorAsync(EventIds.DataMismatch, message, "abuse:spoofing-attack", ex.Message, null, ex).ConfigureAwait(false);
                 await MessagingNotification.NotifyHandledExceptionAsync(message, ex).ConfigureAwait(false);
             }
             catch (PayloadDeserializationException ex) // from parsing to XML, reportable exception
             {
-                await AmqpCore.ReportErrorToExternalSenderAsync(Logger, EventIds.ApplicationReported, message, "transport:not-well-formed-xml", ex.Message, null, ex).ConfigureAwait(false);
+                await ReportOrDiscardErrorAsync(EventIds.ApplicationReported, message, "transport:not-well-formed-xml", ex.Message, null, ex).ConfigureAwait(false);
                 await MessagingNotification.NotifyHandledExceptionAsync(message, ex).ConfigureAwait(false);
             }
             catch (AggregateException ex) when (ex.InnerException is MessagingException && ((MessagingException)ex.InnerException).EventId.Id == EventIds.Send.Id)
@@ -314,17 +316,17 @@ namespace Helsenorge.Messaging.Amqp.Receivers
             }
             catch (UnsupportedMessageException ex)  // reportable error from message handler (application)
             {
-                await AmqpCore.ReportErrorToExternalSenderAsync(Logger, EventIds.ApplicationReported, message, "transport:unsupported-message", ex.Message, null, ex).ConfigureAwait(false);
+                await ReportOrDiscardErrorAsync(EventIds.ApplicationReported, message, "transport:unsupported-message", ex.Message, null, ex).ConfigureAwait(false);
                 await MessagingNotification.NotifyHandledExceptionAsync(message, ex).ConfigureAwait(false);
             }
             catch (InvalidHerIdException ex)
             {
-                await AmqpCore.ReportErrorToExternalSenderAsync(Logger, EventIds.InvalidHerId, message, "transport:invalid-field-value", ex.Message, new [] { "FromHerId", $"{ex.HerId}" }, ex).ConfigureAwait(false);
+                await ReportOrDiscardErrorAsync(EventIds.InvalidHerId, message, "transport:invalid-field-value", ex.Message, new [] { "FromHerId", $"{ex.HerId}" }, ex).ConfigureAwait(false);
                 await MessagingNotification.NotifyHandledExceptionAsync(message, ex).ConfigureAwait(false);
             }
             catch (CouldNotVerifyCertificateException ex)
             {
-                await AmqpCore.ReportErrorToExternalSenderAsync(Logger, EventIds.CouldNotVerifyCertificate, message, "transport:unverified-certificate", ex.Message, new [] { "FromHerId", $"{ex.HerId}" }, ex).ConfigureAwait(false);
+                await ReportOrDiscardErrorAsync(EventIds.CouldNotVerifyCertificate, message, "transport:unverified-certificate", ex.Message, new [] { "FromHerId", $"{ex.HerId}" }, ex).ConfigureAwait(false);
                 await MessagingNotification.NotifyHandledExceptionAsync(message, ex).ConfigureAwait(false);
             }
             catch (Exception ex) // unknown error
@@ -357,6 +359,23 @@ namespace Helsenorge.Messaging.Amqp.Receivers
                     message.Dispose();
             }
             return null;
+        }
+
+        private Task ReportOrDiscardErrorAsync(EventId id, IAmqpMessage message, string errorCode, string description,
+            IEnumerable<string> additionalData, Exception ex = null)
+        {
+            if (QueueType != QueueType.Error)
+            {
+                return AmqpCore.ReportErrorToExternalSenderAsync(Logger, id, message, errorCode, description, additionalData, ex);
+            }
+
+            // Never reply to an error report: the peer may fail to process the reply for the same reason.
+            var missingFields = id == EventIds.MissingField && additionalData is not null ? string.Join(", ", additionalData) : null;
+            Logger.LogWarning(id, "Discarding error report from {QueueName} without replying. ErrorCode: {ErrorCode} " +
+                "MissingFields: {MissingFields} MessageId: {MessageId} CorrelationId: {CorrelationId} FromHerId: {FromHerId} ToHerId: {ToHerId}",
+                AmqpCore.ExtractQueueName(GetQueueName()), errorCode, missingFields, message.MessageId, message.CorrelationId,
+                message.FromHerId, message.ToHerId);
+            return message.CompleteAsync();
         }
 
         private void RunMessageReleaseThread(IAmqpMessage message)
@@ -585,7 +604,9 @@ namespace Helsenorge.Messaging.Amqp.Receivers
             {
                 missingFields.Add(AmqpCore.FromHerIdHeaderKey);
             }
-            if (string.IsNullOrEmpty(message.MessageFunction))
+            if (QueueType == QueueType.Error
+                ? string.IsNullOrWhiteSpace(message.MessageFunction)
+                : string.IsNullOrEmpty(message.MessageFunction))
             {
                 missingFields.Add("Label");
             }

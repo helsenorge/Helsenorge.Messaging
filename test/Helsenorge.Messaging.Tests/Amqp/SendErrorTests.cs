@@ -12,7 +12,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Helsenorge.Messaging.Abstractions;
 using Helsenorge.Messaging.Tests.Mocks;
-using Microsoft.Extensions.Logging;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Helsenorge.Messaging.Tests.Amqp
@@ -124,127 +123,38 @@ namespace Helsenorge.Messaging.Tests.Amqp
 
             await ReportError(originalMessage);
 
-            // Pitfall: SendErrorAsync copies MessageFunction verbatim without any fallback.
-            // The error message is sent without a label and will fail header validation
-            // ("Label" missing) on the receiving side.
+            // The error report does not invent a message function if the original had none.
             Assert.HasCount(1, MockFactory.OtherParty.Error.Messages);
             var errorMessage = MockFactory.OtherParty.Error.Messages.Single();
             Assert.IsTrue(string.IsNullOrEmpty(errorMessage.MessageFunction));
         }
 
         [TestMethod]
-        public async Task ErrorMessage_WithoutLabel_FailsHeaderValidation_And_TriggersNewErrorMessage()
+        [TestCategory("UT")]
+        public async Task SendError_MissingMessageFunction_ReportedOnceAndConsumedWithoutReply()
         {
-            // Documents the ping-pong pitfall: an error message without a label fails header
-            // validation at the receiver, which reports a *new* error message back to the other
-            // party's error queue. If both parties run this library, this can bounce back and forth.
-            var messageId = Guid.NewGuid().ToString("D");
-            var errorMessageWithoutLabel = new MockMessage(GenericMessage)
-            {
-                MessageFunction = "", // missing label
-                ApplicationTimestamp = DateTime.UtcNow,
-                ContentType = ContentType.Text,
-                MessageId = messageId,
-                CorrelationId = messageId,
-                FromHerId = MockFactory.OtherHerId,
-                ToHerId = MockFactory.HelsenorgeHerId,
-                TimeToLive = TimeSpan.FromSeconds(15),
-                Queue = MockFactory.Helsenorge.Error.Messages,
-                DeadLetterQueue = MockFactory.Helsenorge.DeadLetter.Messages,
-            };
-            MockFactory.Helsenorge.Error.Messages.Add(errorMessageWithoutLabel);
-
-            await Server.StartAsync();
-            Wait(15, () => MockFactory.OtherParty.Error.Messages.Count == 1);
-            await Server.StopAsync();
-
-            // the malformed error message failed header validation and was removed from the queue
-            Assert.IsEmpty(MockFactory.Helsenorge.Error.Messages);
-            Assert.IsNotNull(MockLoggerProvider.Entries
-                .FirstOrDefault(e => e.Message.Contains("One or more fields are missing")));
-
-            // and a new error message has been sent back to the other party - still without a label
-            var newErrorMessage = MockFactory.OtherParty.Error.Messages.Single();
-            Assert.IsTrue(string.IsNullOrEmpty(newErrorMessage.MessageFunction));
-            Assert.AreEqual("transport:invalid-field-value", newErrorMessage.Properties["errorCondition"]);
-        }
-
-        [TestMethod]
-        public async Task ErrorMessage_PingPongBetweenTwoParties_IsDiscardedByErrorListener_WhenItComesBack()
-        {
-            // Simulates the full ping-pong scenario between two instances of this library:
-            //
-            // 1. The other party (93252) sends us a message with a whitespace-only label.
-            //    We fail to process it and report an error back (SendErrorAsync copies the
-            //    label verbatim) -> the error message lands on the other party's error queue.
-            // 2. The other party's instance also fails to process the error message and
-            //    reports an error back to *our* error queue - still with the whitespace label.
-            // 3. Our ErrorMessageListener receives the bounced message. It passes header
-            //    validation (the label is not empty, only whitespace), and is then discarded
-            //    by the listener's empty-label check - breaking the ping-pong.
-            //
-            // Note: a *fully* empty label fails header validation on every hop and keeps
-            // bouncing (see ErrorMessage_WithoutLabel_FailsHeaderValidation_And_TriggersNewErrorMessage);
-            // the whitespace case is the one the listener can terminate.
-
-            // Hop 1: we receive a message with a whitespace label from the other party and report an error
+            // The peer reports a bad ordinary message that we originally sent.
             var originalMessage = CreateOriginalMessage();
-            originalMessage.MessageFunction = " ";
-            await ReportError(originalMessage, "transport:invalid-field-value", "Label is missing");
-
-            // the "ping" is now on the other party's error queue, with the whitespace label preserved
-            Assert.HasCount(1, MockFactory.OtherParty.Error.Messages);
-            var ping = (MockMessage)MockFactory.OtherParty.Error.Messages.Single();
-            Assert.AreEqual(" ", ping.MessageFunction);
-
-            // Hop 2: the other party's instance of the library fails to process the error
-            // message and reports an error back to our error queue (the "pong")
-            ping.DeadLetterQueue = MockFactory.OtherParty.DeadLetter.Messages;
+            originalMessage.FromHerId = MockFactory.HelsenorgeHerId;
+            originalMessage.ToHerId = MockFactory.OtherHerId;
+            originalMessage.MessageFunction = null;
+            originalMessage.Queue = MockFactory.OtherParty.Asynchronous.Messages;
+            originalMessage.Queue.Add(originalMessage);
             await Client.AmqpCore.ReportErrorToExternalSenderAsync(
-                Logger,
-                EventIds.MissingField,
-                ping,
-                "transport:invalid-field-value",
-                "Label is missing",
-                null);
+                Logger, EventIds.MissingField, originalMessage, "transport:invalid-field-value", "Label is missing", null);
 
-            Assert.IsEmpty(MockFactory.OtherParty.Error.Messages);
-            Assert.HasCount(1, MockFactory.Helsenorge.Error.Messages);
-            var pong = (MockMessage)MockFactory.Helsenorge.Error.Messages.Single();
-            Assert.AreEqual(" ", pong.MessageFunction);
-            pong.DeadLetterQueue = MockFactory.Helsenorge.DeadLetter.Messages;
+            Assert.IsEmpty(originalMessage.Queue);
+            var report = (MockMessage)MockFactory.Helsenorge.Error.Messages.Single();
+            Assert.IsNull(report.MessageFunction);
+            Assert.AreEqual(originalMessage.MessageId, report.Properties["originalMessageId"]);
+            report.DeadLetterQueue = MockFactory.Helsenorge.DeadLetter.Messages;
 
-            // Hop 3: our ErrorMessageListener receives the bounced message and discards it
-            var errorReceiveCalled = false;
-            Server.RegisterErrorMessageReceivedCallbackAsync(_ =>
-            {
-                errorReceiveCalled = true;
-                return Task.CompletedTask;
-            });
             await Server.StartAsync();
             Wait(15, () => MockFactory.Helsenorge.Error.Messages.Count == 0);
             await Server.StopAsync();
 
-            // the message passed header validation - it was not rejected as malformed
-            Assert.IsNull(MockLoggerProvider.Entries
-                .FirstOrDefault(e => e.Message.Contains("One or more fields are missing")));
-
-            // it was discarded by the ErrorMessageListener with a warning
-            var warning = MockLoggerProvider.Entries
-                .FirstOrDefault(e => e.LogLevel == LogLevel.Warning
-                                     && e.Message.Contains("empty label (MessageFunction)"));
-            Assert.IsNotNull(warning, "Expected a warning about empty label (MessageFunction)");
-            Assert.Contains(pong.MessageId, warning.Message, "Warning should contain the MessageId");
-
-            // the error callback was never invoked and no external reported error was logged
-            Assert.IsFalse(errorReceiveCalled, "Error message received callback should not be called for discarded messages");
-            Assert.IsNull(MockLoggerProvider.FindEntry(EventIds.ExternalReportedError));
-
-            // and crucially: the ping-pong is over - no new error message was sent back
             Assert.IsEmpty(MockFactory.OtherParty.Error.Messages);
             Assert.IsEmpty(MockFactory.Helsenorge.Error.Messages);
-            // the DLQ is not a destination in the error flow; this only verifies that the discard
-            // happened by completing the message (removed from the queue) and not by rejecting it
             Assert.IsEmpty(MockFactory.Helsenorge.DeadLetter.Messages);
         }
 
@@ -394,4 +304,3 @@ namespace Helsenorge.Messaging.Tests.Amqp
         }
     }
 }
-
